@@ -1,0 +1,217 @@
+--[[ 
+    Visual-Only Freeze Trade + Auto Accept UI
+    Safe: Client-side only, does not interact with server.
+    Place in StarterPlayerScripts or run with executor for personal testing.
+--]]
+
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
+local gui = Instance.new("ScreenGui")
+gui.Name = "FakeFreezeTradeUI"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+-- OPTIONAL: List target pets for green highlight
+local TARGET_PETS = {
+    ["Divine Dog"] = true,
+    ["Dragon"] = true,
+    ["AngelCat"] = true,
+    -- Add more if you want
+}
+
+-- Helper to create UI objects
+local function createUI(name, class, props)
+    local obj = Instance.new(class)
+    obj.Name = name
+    for k,v in pairs(props) do
+        obj[k] = v
+    end
+    return obj
+end
+
+-- Main Frame
+local main = createUI("Main", "Frame", {
+    Parent = gui,
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.new(0.5, 0, 0.5, 0),
+    Size = UDim2.new(0, 520, 0, 320),
+    BackgroundColor3 = Color3.fromRGB(30, 30, 30),
+    BorderSizePixel = 0,
+})
+
+local title = createUI("Title", "TextLabel", {
+    Parent = main,
+    Size = UDim2.new(1, 0, 0, 36),
+    BackgroundTransparency = 1,
+    Text = "Visual Freeze Trade (Client-Side Only)",
+    TextScaled = true,
+    Font = Enum.Font.SourceSansBold,
+    TextColor3 = Color3.fromRGB(255, 255, 255),
+})
+
+-- Offer Panels
+local function makeOfferPanel(name, posX, labelText)
+    local panel = createUI(name .. "Panel", "Frame", {
+        Parent = main,
+        Size = UDim2.new(0.48, -10, 0, 220),
+        Position = UDim2.new(posX, posX == 0 and 8 or 2, 0, 48),
+        BackgroundColor3 = Color3.fromRGB(40, 40, 40),
+        BorderSizePixel = 0
+    })
+    local label = createUI(name .. "Label", "TextLabel", {
+        Parent = panel,
+        Size = UDim2.new(1, 0, 0, 28),
+        BackgroundTransparency = 1,
+        Text = labelText,
+        TextScaled = true,
+        Font = Enum.Font.SourceSansSemibold,
+        TextColor3 = Color3.fromRGB(255, 255, 255)
+    })
+    local list = createUI(name .. "List", "Frame", {
+        Parent = panel,
+        Size = UDim2.new(1, -12, 0, 164),
+        Position = UDim2.new(0, 6, 0, 34),
+        BackgroundTransparency = 1
+    })
+    local accept = createUI(name .. "Accept", "TextLabel", {
+        Parent = panel,
+        Size = UDim2.new(1, -12, 0, 22),
+        Position = UDim2.new(0, 6, 1, -26),
+        BackgroundTransparency = 1,
+        Text = "Not accepted",
+        TextScaled = true,
+        Font = Enum.Font.SourceSans,
+        TextColor3 = Color3.fromRGB(200, 200, 200)
+    })
+    return panel, list, accept
+end
+
+local myPanel, myList, myAccept = makeOfferPanel("My", 0, "Your Offer")
+local theirPanel, theirList, theirAccept = makeOfferPanel("Their", 0.52, "Their Offer")
+
+-- State
+local state = {
+    freezeOn = false,
+    myItems = {},
+    theirItems = {},
+    myAccepted = false,
+    theirAccepted = false
+}
+
+-- Helpers
+local function clearChildren(frame)
+    for _, c in pairs(frame:GetChildren()) do
+        if c:IsA("TextLabel") then c:Destroy() end
+    end
+end
+
+local function renderList(frame, items)
+    clearChildren(frame)
+    local y = 0
+    for _, info in ipairs(items) do
+        local lbl = createUI("Item", "TextLabel", {
+            Parent = frame,
+            Size = UDim2.new(1, 0, 0, 28),
+            Position = UDim2.new(0, 0, 0, y),
+            BackgroundTransparency = 1,
+            Text = info.name,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Font = Enum.Font.SourceSans,
+            TextColor3 = info.color
+        })
+        y += 30
+    end
+end
+
+local function updateAccepts()
+    myAccept.Text = state.myAccepted and "Accepted ✓" or "Not accepted"
+    myAccept.TextColor3 = state.myAccepted and Color3.fromRGB(100,255,100) or Color3.fromRGB(200,200,200)
+    theirAccept.Text = state.theirAccepted and "Accepted ✓" or "Not accepted"
+    theirAccept.TextColor3 = state.theirAccepted and Color3.fromRGB(100,255,100) or Color3.fromRGB(200,200,200)
+end
+
+local function addItem(side, petName)
+    local color = TARGET_PETS[petName] and Color3.fromRGB(80, 220, 80) or Color3.fromRGB(240,240,240)
+    local entry = {name = petName, color = color}
+    if side == "my" then
+        table.insert(state.myItems, entry)
+        renderList(myList, state.myItems)
+    else
+        if not state.freezeOn then
+            table.insert(state.theirItems, entry)
+            renderList(theirList, state.theirItems)
+        end
+    end
+end
+
+-- Input Prompt
+local function promptPetName(side)
+    local petName = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui"):FindFirstChild("PetNamePrompt")
+    if petName then petName:Destroy() end
+
+    local prompt = createUI("PetNamePrompt", "TextBox", {
+        Parent = gui,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 0.5, 0),
+        Size = UDim2.new(0, 300, 0, 50),
+        BackgroundColor3 = Color3.fromRGB(50, 50, 50),
+        Text = "",
+        PlaceholderText = "Enter pet name...",
+        TextScaled = true,
+        Font = Enum.Font.SourceSans,
+        TextColor3 = Color3.fromRGB(255,255,255)
+    })
+
+    prompt.FocusLost:Connect(function(enterPressed)
+        if enterPressed and prompt.Text ~= "" then
+            addItem(side, prompt.Text)
+        end
+        prompt:Destroy()
+    end)
+end
+
+-- Controls
+local controlFrame = createUI("Controls", "Frame", {
+    Parent = main,
+    Size = UDim2.new(1, -16, 0, 80),
+    Position = UDim2.new(0, 8, 1, -88),
+    BackgroundTransparency = 1
+})
+
+local function makeButton(text, posX, callback)
+    local btn = createUI(text.."Btn", "TextButton", {
+        Parent = controlFrame,
+        Size = UDim2.new(0, 120, 0, 36),
+        Position = UDim2.new(posX, 0, 0, 6),
+        BackgroundColor3 = Color3.fromRGB(60, 60, 60),
+        Text = text,
+        TextScaled = true,
+        Font = Enum.Font.SourceSansBold,
+        TextColor3 = Color3.fromRGB(255,255,255)
+    })
+    btn.MouseButton1Click:Connect(callback)
+end
+
+makeButton("Add My Pet", 0, function() promptPetName("my") end)
+makeButton("Add Their Pet", 0.24, function() promptPetName("their") end)
+makeButton("Cancel My Offer", 0.48, function()
+    state.myItems = {}
+    state.myAccepted = false
+    renderList(myList, state.myItems)
+    updateAccepts()
+end)
+makeButton("Freeze Trade", 0.72, function()
+    state.freezeOn = not state.freezeOn
+    theirPanel.BackgroundColor3 = state.freezeOn and Color3.fromRGB(36,60,36) or Color3.fromRGB(40,40,40)
+end)
+
+makeButton("Auto Accept", 0, function()
+    state.myAccepted = true
+    state.theirAccepted = true
+    updateAccepts()
+end)
+
+-- Init
+renderList(myList, state.myItems)
+renderList(theirList, state.theirItems)
+updateAccepts()
